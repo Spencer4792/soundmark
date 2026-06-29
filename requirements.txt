@@ -1,0 +1,6 @@
+flask>=2.0
+numpy>=1.21
+scipy>=1.7
+
+# Optional: only needed for `python run.py --window` (native desktop window).
+# pywebview>=4.0

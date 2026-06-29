@@ -1,0 +1,68 @@
+name: Build executables
+
+# Builds a standalone Soundmark binary for macOS, Windows, and Linux.
+# - Runs on every tag push like v1.0.0 and attaches the binaries to the GitHub
+#   Release for that tag (so users can just download & run).
+# - Can also be triggered manually from the Actions tab (artifacts only).
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write   # needed to attach files to the Release
+
+jobs:
+  build:
+    name: Build (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            asset: Soundmark-macos
+          - os: windows-latest
+            asset: Soundmark-windows.exe
+          - os: ubuntu-latest
+            asset: Soundmark-linux
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+
+      - name: Build executable
+        run: pyinstaller --noconfirm soundmark.spec
+
+      - name: Package binary
+        shell: bash
+        run: |
+          mkdir -p out
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            cp dist/Soundmark.exe "out/${{ matrix.asset }}"
+          else
+            cp dist/Soundmark "out/${{ matrix.asset }}"
+            chmod +x "out/${{ matrix.asset }}"
+          fi
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: out/${{ matrix.asset }}
+
+      - name: Attach to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: out/${{ matrix.asset }}

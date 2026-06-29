@@ -1,0 +1,501 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Soundmark · on-device audio recognition</title>
+<style>
+  :root{
+    --bg:#0d0f12; --panel:#15191e; --line:rgba(255,255,255,.08);
+    --text:#e8edf2; --muted:#8b97a3;
+    --accent:#34d399; --accent-d:#10b981; --amber:#fbbf24; --bad:#f87171;
+    --cloud:#7dd3fc;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,sans-serif;
+    background:
+      radial-gradient(900px 500px at 50% -10%,rgba(52,211,153,.10),transparent 60%),
+      var(--bg);
+    color:var(--text);min-height:100vh;display:flex;flex-direction:column;
+    align-items:center;padding:30px 16px 50px;
+  }
+  .brand{display:flex;align-items:center;gap:10px;margin-bottom:2px}
+  .brand .dot{width:14px;height:14px;border-radius:50%;
+    background:var(--accent);box-shadow:0 0 14px var(--accent)}
+  h1{font-weight:700;letter-spacing:-.4px;font-size:25px}
+  .tag{color:var(--muted);font-size:13px;margin-bottom:10px}
+  .chip{display:inline-flex;align-items:center;gap:6px;font-size:11px;
+    color:var(--accent);background:rgba(52,211,153,.10);
+    border:1px solid rgba(52,211,153,.25);padding:4px 10px;border-radius:20px;
+    margin-bottom:26px}
+  .chip svg{width:12px;height:12px}
+
+  .mic-wrap{position:relative;width:230px;height:230px;display:flex;
+    align-items:center;justify-content:center;margin-bottom:18px}
+  .ring{position:absolute;inset:18px;border-radius:50%;
+    border:1.5px solid rgba(52,211,153,.25)}
+  .pulse{position:absolute;inset:0;border-radius:50%;
+    background:radial-gradient(circle,rgba(52,211,153,.55),rgba(16,185,129,.05) 70%);
+    opacity:0;transform:scale(.6)}
+  .listening .pulse{animation:pulse 1.9s ease-out infinite}
+  .listening .pulse:nth-child(2){animation-delay:.63s}
+  .listening .pulse:nth-child(3){animation-delay:1.26s}
+  @keyframes pulse{0%{opacity:.55;transform:scale(.55)}100%{opacity:0;transform:scale(1.55)}}
+  .mic-btn{position:relative;z-index:2;width:148px;height:148px;border-radius:50%;
+    border:none;cursor:pointer;font-size:15px;font-weight:600;color:#04130d;
+    background:linear-gradient(150deg,var(--accent),var(--accent-d));
+    box-shadow:0 12px 38px rgba(16,185,129,.4),inset 0 1px 0 rgba(255,255,255,.3);
+    transition:transform .15s;line-height:1.3}
+  .mic-btn:hover{transform:scale(1.04)}
+  .mic-btn:active{transform:scale(.97)}
+  .mic-btn:disabled{opacity:.65;cursor:default}
+  .mic-btn small{display:block;font-weight:500;opacity:.8;font-size:11px}
+
+  .status{min-height:22px;color:var(--muted);font-size:13.5px;margin-bottom:6px;text-align:center}
+
+  .toggle{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--muted);
+    margin-bottom:8px;cursor:pointer;user-select:none}
+  .toggle input{accent-color:var(--cloud);width:15px;height:15px}
+  .toggle.off{opacity:.5}
+
+  .result{width:100%;max-width:440px;background:var(--panel);
+    border:1px solid var(--line);border-radius:18px;padding:22px;margin-top:8px;
+    opacity:0;transform:translateY(8px);transition:.3s;display:none}
+  .result.show{opacity:1;transform:none;display:block}
+  .result .title{font-size:22px;font-weight:700;line-height:1.2}
+  .result .artist{color:var(--muted);margin-top:3px}
+  .badge{display:inline-flex;align-items:center;gap:6px;margin-top:14px;
+    padding:5px 12px;border-radius:20px;font-size:12px;font-weight:600}
+  .badge.good{background:rgba(52,211,153,.14);color:var(--accent)}
+  .badge.cloud{background:rgba(125,211,252,.14);color:var(--cloud)}
+  .badge.bad{background:rgba(248,113,113,.14);color:var(--bad)}
+  .meter{height:7px;border-radius:5px;background:rgba(255,255,255,.08);
+    margin-top:14px;overflow:hidden}
+  .meter>div{height:100%;border-radius:5px;
+    background:linear-gradient(90deg,var(--amber),var(--accent));transition:width .5s}
+  .link{display:inline-block;margin-top:12px;font-size:13px;color:var(--cloud);text-decoration:none}
+  .link:hover{text-decoration:underline}
+  .cands{margin-top:14px;font-size:12px;color:var(--muted)}
+  .cands div{display:flex;justify-content:space-between;padding:2.5px 0;
+    border-top:1px solid var(--line)}
+  .cands div:first-child{border-top:none}
+
+  details{margin-top:30px;width:100%;max-width:440px;color:var(--muted);font-size:13px}
+  summary{cursor:pointer;padding:9px 0;list-style:none;user-select:none}
+  summary::-webkit-details-marker{display:none}
+  summary::before{content:"▸ ";color:var(--accent)}
+  details[open] summary::before{content:"▾ "}
+  .lib{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;margin-top:6px}
+  .lib h3{font-size:13px;margin-bottom:6px;color:var(--text)}
+  .hint{font-size:12px;color:var(--muted);margin-bottom:8px;line-height:1.5}
+  .lib ul{list-style:none;font-size:13px}
+  .lib li{padding:4px 0;display:flex;justify-content:space-between;gap:10px;
+    border-top:1px solid var(--line)}
+  .lib li:first-child{border-top:none}
+  .lib li .n{color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+  .row{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;align-items:center}
+  input[type=text],input[type=password],select{flex:1;min-width:120px;background:#0e1216;
+    border:1px solid var(--line);border-radius:8px;padding:9px 11px;
+    color:var(--text);font-size:13px}
+  select{cursor:pointer}
+  code{background:rgba(255,255,255,.07);padding:1px 5px;border-radius:4px;font-size:11px}
+  input:focus{outline:none;border-color:var(--accent)}
+  input[type=file]{font-size:12px;color:var(--muted);max-width:100%}
+  .fbtn{background:var(--accent-d);color:#04130d;border:none;border-radius:8px;
+    padding:9px 15px;font-size:13px;cursor:pointer;font-weight:600}
+  .fbtn:hover{background:var(--accent)}
+  .fbtn.ghost{background:rgba(255,255,255,.07);color:var(--text)}
+  .ok{color:var(--accent)} .warn{color:var(--amber)}
+  .foot{margin-top:24px;font-size:11px;color:var(--muted);text-align:center;max-width:440px;line-height:1.6}
+</style>
+</head>
+<body>
+  <div class="brand"><span class="dot"></span><h1>Soundmark</h1></div>
+  <div class="tag">Hybrid audio recognition · local-first</div>
+  <div class="chip">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <path d="M12 2l7 4v6c0 5-3.5 8-7 10-3.5-2-7-5-7-10V6l7-4z"/></svg>
+    Your library is matched on-device · online lookup is optional
+  </div>
+
+  <div class="mic-wrap" id="micWrap">
+    <div class="ring"></div>
+    <div class="pulse"></div><div class="pulse"></div><div class="pulse"></div>
+    <button class="mic-btn" id="micBtn">Listen<small>tap to identify</small></button>
+  </div>
+
+  <div class="status" id="status">Play a track nearby, then tap to identify.</div>
+
+  <label class="toggle" id="onlineToggleWrap" title="Look songs up online when not in your local library">
+    <input type="checkbox" id="onlineToggle" />
+    <span id="onlineToggleLabel">Search online if not in my library</span>
+  </label>
+
+  <div class="result" id="result"></div>
+
+  <details>
+    <summary>Library &amp; reference songs</summary>
+    <div class="lib">
+      <h3>Add a reference song</h3>
+      <div class="hint">Upload full tracks (mp3, wav, m4a, ogg). These are matched
+        instantly and fully offline. Decoding happens in your browser — the file
+        never leaves your machine, only fingerprints are stored locally.</div>
+      <div class="row">
+        <input type="text" id="inTitle" placeholder="Title (optional)" />
+        <input type="text" id="inArtist" placeholder="Artist (optional)" />
+      </div>
+      <div class="row">
+        <input type="file" id="inFile" accept="audio/*" />
+        <button class="fbtn" id="ingestBtn">Ingest</button>
+        <button class="fbtn ghost" id="refreshBtn">Refresh</button>
+      </div>
+      <div id="ingestStatus" class="hint" style="margin-top:9px"></div>
+      <h3 style="margin-top:16px">Indexed songs</h3>
+      <ul id="songList"><li>Loading…</li></ul>
+    </div>
+  </details>
+
+  <details>
+    <summary>Online lookup (optional) — identify songs you haven't indexed</summary>
+    <div class="lib">
+      <div class="hint">To recognise <em>any</em> song (not just your own library),
+        Soundmark can query an online service — the only part that uses the
+        internet, and only when a clip isn't found locally. Pick a provider and
+        add its free key. Leave it unconfigured to stay 100% offline.</div>
+
+      <div class="row">
+        <select id="providerSel">
+          <option value="audd">AudD — best for microphone clips (free tier)</option>
+          <option value="acoustid">AcoustID + MusicBrainz — free &amp; open</option>
+        </select>
+      </div>
+
+      <div id="auddFields">
+        <div class="row">
+          <input type="password" id="auddToken" placeholder="AudD API token" />
+        </div>
+        <div class="hint" style="margin-top:6px">Get a free token at
+          <strong>audd.io</strong>.</div>
+      </div>
+
+      <div id="acoustidFields" style="display:none">
+        <div class="row">
+          <input type="password" id="acoustidKey" placeholder="AcoustID application API key" />
+        </div>
+        <div class="hint" style="margin-top:6px">Free key at
+          <strong>acoustid.org/new-application</strong>. Requires the
+          <strong>fpcalc</strong> tool (<code>brew install chromaprint</code>).
+          AcoustID is free &amp; open, but it's tuned for clean audio / files and
+          is <em>less reliable than AudD for short, noisy mic clips</em>.</div>
+        <div id="fpcalcStatus" class="hint"></div>
+      </div>
+
+      <div class="row">
+        <button class="fbtn" id="saveTokenBtn">Save</button>
+      </div>
+      <div id="configStatus" class="hint" style="margin-top:9px"></div>
+    </div>
+  </details>
+
+  <div class="foot">Local matches are computed entirely on this device. Online
+    lookup (if enabled) sends only the short audio clip to AudD to identify it.</div>
+
+<script>
+const API = "";
+const micBtn = document.getElementById("micBtn");
+const micWrap = document.getElementById("micWrap");
+const statusEl = document.getElementById("status");
+const resultEl = document.getElementById("result");
+const onlineToggle = document.getElementById("onlineToggle");
+const onlineToggleWrap = document.getElementById("onlineToggleWrap");
+const onlineToggleLabel = document.getElementById("onlineToggleLabel");
+
+const LISTEN_MS = 6000;
+const SILENCE_RMS = 0.0008;   // below this we assume the mic heard nothing
+let busy = false;
+let hasToken = false;
+
+micBtn.addEventListener("click", () => { if (!busy) listen(); });
+
+/* ---------- microphone: capture raw PCM at native rate (fully local) ---------- */
+async function listen(){
+  busy = true;
+  resultEl.classList.remove("show");
+  micBtn.disabled = true;
+  micWrap.classList.add("listening");
+  micBtn.innerHTML = "Listening…";
+
+  let stream;
+  try{
+    stream = await navigator.mediaDevices.getUserMedia({ audio:{
+      echoCancellation:false, noiseSuppression:false, autoGainControl:false } });
+  }catch(e){ return fail("Microphone access denied. Allow mic access and retry."); }
+
+  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  if (ctx.state === "suspended"){ try{ await ctx.resume(); }catch(e){} }
+
+  const source = ctx.createMediaStreamSource(stream);
+  const proc = ctx.createScriptProcessor(4096, 1, 1);
+  const sink = ctx.createGain(); sink.gain.value = 0;   // pull audio without speaker feedback
+  const chunks = [];
+  proc.onaudioprocess = e => chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+  source.connect(proc); proc.connect(sink); sink.connect(ctx.destination);
+
+  let remaining = Math.round(LISTEN_MS/1000);
+  statusEl.textContent = `Listening… ${remaining}s`;
+  const iv = setInterval(()=>{ remaining--; if(remaining>0) statusEl.textContent=`Listening… ${remaining}s`; },1000);
+
+  setTimeout(async ()=>{
+    clearInterval(iv);
+    proc.disconnect(); source.disconnect(); sink.disconnect();
+    stream.getTracks().forEach(t=>t.stop());
+    const sr = ctx.sampleRate;
+    await ctx.close();
+
+    const pcm = mergeChunks(chunks);
+    const rms = rmsOf(pcm);
+    if (pcm.length === 0 || rms < SILENCE_RMS){
+      micWrap.classList.remove("listening");
+      return fail("Didn't hear any audio. Check the mic is working and the track is playing out loud, then try again.");
+    }
+
+    micWrap.classList.remove("listening");
+    micBtn.innerHTML = "Listen<small>tap to identify</small>";
+    statusEl.textContent = "Identifying…";
+
+    const wav = encodeWav(pcm, sr);   // native rate -> better online accuracy; engine resamples
+    await identify(wav);
+    busy = false; micBtn.disabled = false;
+  }, LISTEN_MS);
+}
+
+/* ---------- audio helpers (all client-side) ---------- */
+function mergeChunks(chunks){
+  let len = 0; for(const c of chunks) len += c.length;
+  const out = new Float32Array(len); let o=0;
+  for(const c of chunks){ out.set(c,o); o+=c.length; }
+  return out;
+}
+function rmsOf(buf){
+  if(!buf.length) return 0;
+  let s=0; for(let i=0;i<buf.length;i++) s+=buf[i]*buf[i];
+  return Math.sqrt(s/buf.length);
+}
+function downsample(buf, srIn, srOut){
+  if(srOut >= srIn) return buf;
+  const ratio = srIn/srOut, n = Math.round(buf.length/ratio);
+  const out = new Float32Array(n);
+  for(let i=0;i<n;i++){
+    const start=Math.floor(i*ratio), end=Math.min(buf.length,Math.floor((i+1)*ratio));
+    let s=0,c=0; for(let j=start;j<end;j++){s+=buf[j];c++;}
+    out[i]= c? s/c : 0;
+  }
+  return out;
+}
+function encodeWav(samples, sr){
+  const buf = new ArrayBuffer(44 + samples.length*2);
+  const v = new DataView(buf);
+  const wr = (off,s)=>{ for(let i=0;i<s.length;i++) v.setUint8(off+i,s.charCodeAt(i)); };
+  wr(0,"RIFF"); v.setUint32(4,36+samples.length*2,true); wr(8,"WAVE");
+  wr(12,"fmt "); v.setUint32(16,16,true); v.setUint16(20,1,true);
+  v.setUint16(22,1,true); v.setUint32(24,sr,true); v.setUint32(28,sr*2,true);
+  v.setUint16(32,2,true); v.setUint16(34,16,true);
+  wr(36,"data"); v.setUint32(40,samples.length*2,true);
+  let off=44;
+  for(let i=0;i<samples.length;i++,off+=2){
+    let s=Math.max(-1,Math.min(1,samples[i]));
+    v.setInt16(off, s<0 ? s*0x8000 : s*0x7FFF, true);
+  }
+  return new Blob([buf], {type:"audio/wav"});
+}
+/* decode any uploaded audio file -> mono Float32 via Web Audio (no ffmpeg) */
+async function fileToWav(file){
+  const arr = await file.arrayBuffer();
+  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  const audio = await ctx.decodeAudioData(arr);
+  const sr = audio.sampleRate;
+  let mono = audio.getChannelData(0);
+  if(audio.numberOfChannels > 1){
+    mono = new Float32Array(audio.length);
+    for(let ch=0; ch<audio.numberOfChannels; ch++){
+      const d = audio.getChannelData(ch);
+      for(let i=0;i<d.length;i++) mono[i]+=d[i]/audio.numberOfChannels;
+    }
+  }
+  await ctx.close();
+  // ingest only feeds the local engine; downsample to keep uploads small
+  return encodeWav(downsample(mono, sr, 11025), 11025);
+}
+
+/* ---------- backend calls (localhost; online lookup is server-side) ---------- */
+async function identify(wavBlob){
+  const fd = new FormData();
+  fd.append("file", wavBlob, "clip.wav");
+  const allowOnline = onlineToggle.checked && navigator.onLine;
+  fd.append("allow_online", allowOnline ? "1" : "0");
+  try{
+    const r = await fetch(API+"/api/identify",{method:"POST",body:fd});
+    showResult(await r.json());
+  }catch(e){ fail("Local server error: "+e.message); }
+}
+function showResult(data){
+  const m = data.match;
+  statusEl.textContent = "Tap to identify again.";
+
+  if(data.source === "online" && m){
+    resultEl.innerHTML = `
+      <div class="title">${esc(m.title)}</div>
+      <div class="artist">${esc(m.artist||"")}${m.album?" · "+esc(m.album):""}</div>
+      <span class="badge cloud">☁︎ Identified online · ${esc(m.provider||"AudD")}</span>
+      ${m.link?`<br><a class="link" href="${esc(m.link)}" target="_blank" rel="noopener">Open ↗</a>`:""}`;
+    resultEl.classList.add("show"); return;
+  }
+
+  if(data.source === "local" && m && m.confident){
+    resultEl.innerHTML = `
+      <div class="title">${esc(m.title)}</div>
+      <div class="artist">${esc(m.artist||"Unknown artist")}</div>
+      <div class="meter"><div style="width:${m.confidence}%"></div></div>
+      <span class="badge good">✓ Match in your library · ${m.confidence}%</span>
+      <div class="cands">${(data.candidates||[]).map(c=>
+        `<div><span>${esc(c.title)}</span><span>${c.aligned}</span></div>`).join("")}</div>`;
+    resultEl.classList.add("show"); return;
+  }
+
+  // no confident match — explain why and what to do
+  const o = data.online || {};
+  let why;
+  if(o.attempted && o.error){
+    why = `Online lookup failed: ${esc(o.error)}.`;
+  } else if(!onlineToggle.checked){
+    why = `Not in your local library. Turn on “Search online” above to identify songs you haven't indexed.`;
+  } else if(onlineToggle.checked && !o.has_token){
+    why = `Not in your library, and no AudD token is set. Add one under “Online lookup” to identify any song.`;
+  } else if(onlineToggle.checked && !navigator.onLine){
+    why = `Not in your library, and you appear to be offline.`;
+  } else {
+    why = `Couldn't identify this clip${o.attempted?" online or locally":""}.`;
+  }
+  resultEl.innerHTML = `<div class="title">No match</div>
+    <div class="artist">Heard ${data.query_hashes||0} fingerprints. ${why}</div>
+    ${(m?`<div class="cands"><div><span>closest local guess: ${esc(m.title)}</span><span>${m.aligned_matches}</span></div></div>`:"")}
+    <span class="badge bad">Not identified</span>`;
+  resultEl.classList.add("show");
+}
+function fail(msg){
+  micWrap.classList.remove("listening");
+  micBtn.disabled=false; micBtn.innerHTML="Listen<small>tap to identify</small>";
+  statusEl.textContent=msg; busy=false;
+}
+function esc(s){ return (s||"").toString().replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+
+/* ---------- library / ingest ---------- */
+async function loadSongs(){
+  try{
+    const songs = await (await fetch(API+"/api/songs")).json();
+    const ul = document.getElementById("songList");
+    ul.innerHTML = songs.length ? songs.map(s=>
+      `<li><span>${esc(s.title)}${s.artist?" · "+esc(s.artist):""}</span><span class="n">${s.num_hashes.toLocaleString()} marks</span></li>`
+    ).join("") : "<li>No songs indexed yet — add some above.</li>";
+  }catch(e){}
+}
+document.getElementById("refreshBtn").onclick = loadSongs;
+document.getElementById("ingestBtn").onclick = async () => {
+  const f = document.getElementById("inFile").files[0];
+  const st = document.getElementById("ingestStatus");
+  if(!f){ st.textContent="Pick an audio file first."; return; }
+  st.textContent = "Decoding & fingerprinting “"+f.name+"” locally…";
+  try{
+    const wav = await fileToWav(f);
+    const fd = new FormData();
+    fd.append("file", wav, "song.wav");
+    fd.append("title", document.getElementById("inTitle").value);
+    fd.append("artist", document.getElementById("inArtist").value);
+    const d = await (await fetch(API+"/api/ingest",{method:"POST",body:fd})).json();
+    st.innerHTML = d.error ? ("Error: "+esc(d.error))
+      : `<span class="ok">Indexed “${esc(d.title)}” (${d.num_hashes.toLocaleString()} marks).</span>`;
+    loadSongs();
+  }catch(e){ st.textContent="Could not decode that file: "+e.message; }
+};
+
+/* ---------- online config ---------- */
+let providers = { audd:{}, acoustid:{} };
+const providerSel = document.getElementById("providerSel");
+
+async function loadConfig(){
+  try{
+    const c = await (await fetch(API+"/api/config")).json();
+    hasToken = c.has_token;
+    providers = c.providers || providers;
+    providerSel.value = c.provider || "audd";
+    syncProviderFields();
+    onlineToggle.checked = c.online_enabled && c.has_token;
+    syncToggleUI();
+    renderConfigStatus(c);
+  }catch(e){}
+}
+function syncProviderFields(){
+  const p = providerSel.value;
+  document.getElementById("auddFields").style.display = p==="audd" ? "" : "none";
+  document.getElementById("acoustidFields").style.display = p==="acoustid" ? "" : "none";
+  const fpEl = document.getElementById("fpcalcStatus");
+  if(providers.acoustid){
+    fpEl.innerHTML = providers.acoustid.fpcalc
+      ? `<span class="ok">fpcalc detected ✓</span>`
+      : `<span class="warn">fpcalc not found — install it: <code>brew install chromaprint</code></span>`;
+  }
+}
+function renderConfigStatus(c){
+  const cs = document.getElementById("configStatus");
+  const name = c.provider==="acoustid" ? "AcoustID" : "AudD";
+  cs.innerHTML = c.has_token
+    ? `<span class="ok">${name} ready — online lookup enabled.</span>`
+    : `<span class="warn">${name} not fully configured — Soundmark stays offline (library matches only).</span>`;
+}
+providerSel.addEventListener("change", async ()=>{
+  syncProviderFields();
+  await fetch(API+"/api/config",{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({provider:providerSel.value})});
+  await loadConfig();
+});
+function syncToggleUI(){
+  if(!hasToken){
+    onlineToggleLabel.textContent = "Search online (configure a provider below to enable)";
+    onlineToggleWrap.classList.add("off");
+  } else {
+    onlineToggleLabel.textContent = "Search online if not in my library";
+    onlineToggleWrap.classList.remove("off");
+  }
+}
+onlineToggle.addEventListener("change", async ()=>{
+  if(onlineToggle.checked && !hasToken){
+    onlineToggle.checked = false;
+    document.querySelectorAll("details")[1].open = true;
+    return;
+  }
+  await fetch(API+"/api/config",{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({online_enabled:onlineToggle.checked})});
+});
+document.getElementById("saveTokenBtn").onclick = async ()=>{
+  const body = { provider: providerSel.value, online_enabled: true };
+  if(providerSel.value === "audd")
+    body.audd_token = document.getElementById("auddToken").value.trim();
+  else
+    body.acoustid_key = document.getElementById("acoustidKey").value.trim();
+  const cs = document.getElementById("configStatus");
+  cs.textContent = "Saving…";
+  const r = await (await fetch(API+"/api/config",{method:"POST",
+    headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)})).json();
+  hasToken = r.has_token;
+  document.getElementById("auddToken").value = "";
+  document.getElementById("acoustidKey").value = "";
+  await loadConfig();
+  if(hasToken){ onlineToggle.checked = true; }
+};
+
+loadSongs();
+loadConfig();
+</script>
+</body>
+</html>
